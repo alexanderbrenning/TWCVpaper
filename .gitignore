@@ -9,6 +9,13 @@
 # User-specific files
 .Ruserdata
 
+# Results files
+*_results/
+*_summary/
+*_analysis/
+sim_simulations/
+sim_aggregated/
+
 # Example code in package build process
 *-Ex.R
 
