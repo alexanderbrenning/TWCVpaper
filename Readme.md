@@ -28,5 +28,5 @@ See paper for details.
 
 ## Notes
 
-* Results can be reproduced by running the corresponding scripts in the `scripts/` directory.
+* Results can be reproduced by running the corresponding scripts in the `inst/scripts/` directory.
 * Dependencies include standard geospatial and machine-learning packages in R (e.g., `sf`, `terra`, `ranger`, `gstat`).

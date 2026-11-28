@@ -65,39 +65,43 @@ files <- sample(files)
 # }
 
 # -------------------------------------------------------------------------
-# Option 2: Parallel execution
+# Parallel execution
 # -------------------------------------------------------------------------
 
 cl <- parallel::makeCluster(n_workers, type = "PSOCK")
-on.exit(parallel::stopCluster(cl), add = TRUE)
 
-parallel::clusterSetRNGStream(cl, iseed = worker_iseed)
-
-parallel::clusterEvalQ(cl, {
-  if (requireNamespace("RhpcBLASctl", quietly = TRUE)) {
-    RhpcBLASctl::blas_set_num_threads(1)
-    RhpcBLASctl::omp_set_num_threads(1)
-  }
-
-  devtools::load_all(".")
-
-  NULL
+results <- tryCatch({
+  
+  # Reproducible independent RNG streams across workers
+  parallel::clusterSetRNGStream(cl, iseed = worker_iseed)
+  
+  # Initialize workers and load package code
+  parallel::clusterEvalQ(cl, {
+    
+    # Avoid excessive nested parallelization
+    if (requireNamespace("RhpcBLASctl", quietly = TRUE)) {
+      RhpcBLASctl::blas_set_num_threads(1)
+      RhpcBLASctl::omp_set_num_threads(1)
+    }
+    
+    devtools::load_all(".")
+    
+    NULL
+  })
+  
+  # Run analyses with dynamic load balancing
+  parallel::parLapplyLB(
+    cl,
+    X = files,
+    fun = run_one_analysis_file,
+    analysis_dir = analysis_dir,
+    cv_seed_offset = cv_seed_offset,
+    verbose = 0
+  )
+  
+}, finally = {
+  parallel::stopCluster(cl)
 })
-
-parallel::clusterExport(
-  cl,
-  varlist = c("files"),
-  envir = environment()
-)
-
-results <- parallel::parLapplyLB(
-  cl,
-  X = files,
-  fun = run_one_analysis_file,
-  analysis_dir = analysis_dir,
-  cv_seed_offset = cv_seed_offset,
-  verbose = 0
-)
 
 # -------------------------------------------------------------------------
 # Status overview

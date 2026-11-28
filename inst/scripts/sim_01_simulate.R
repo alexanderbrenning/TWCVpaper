@@ -11,7 +11,7 @@
 #   - Simulation settings are defined explicitly in `scenario_grid`.
 #
 # Outputs:
-#   - Simulated dataset files written to `simulations/`
+#   - Simulated dataset files written to `sim_simulations/`
 #
 # Notes:
 #   - Run this script from the package/repository root directory.
@@ -51,7 +51,7 @@ simulation_method <- "chol"
 parallel_deterministic <- FALSE
 
 # Parallel settings
-n_workers <- 10
+n_workers <- 2
 worker_iseed <- 20260311
 
 # -------------------------------------------------------------------------
@@ -154,38 +154,44 @@ run_one_simulation <- function(i,
 # -------------------------------------------------------------------------
 
 cl <- parallel::makeCluster(n_workers, type = "PSOCK")
-on.exit(parallel::stopCluster(cl), add = TRUE)
 
-# Reproducible independent RNG streams across workers
-parallel::clusterSetRNGStream(cl, iseed = worker_iseed)
-
-# Load package code on workers from the repository root
-parallel::clusterEvalQ(cl, {
-  devtools::load_all(".")
-  NULL
+results <- tryCatch({
+  
+  # Reproducible independent RNG streams across workers
+  parallel::clusterSetRNGStream(cl, iseed = worker_iseed)
+  
+  # Load package code on workers from the repository root
+  parallel::clusterEvalQ(cl, {
+    devtools::load_all(".")
+    NULL
+  })
+  
+  # Export worker function and scenario grid
+  parallel::clusterExport(
+    cl,
+    varlist = c("scenario_grid", "run_one_simulation"),
+    envir = environment()
+  )
+  
+  # Run simulations
+  parallel::parLapplyLB(
+    cl,
+    X = seq_len(nrow(scenario_grid)),
+    fun = run_one_simulation,
+    scenario_grid = scenario_grid,
+    sim_dir = sim_dir,
+    n = n_sample,
+    grid_n_side = grid_n_side,
+    heteroskedastic_eps = heteroskedastic_eps,
+    eps_var_ratio = eps_var_ratio,
+    simulation_method = simulation_method,
+    parallel_deterministic = parallel_deterministic
+  )
+  
+}, finally = {
+  parallel::stopCluster(cl)
 })
 
-# Export only the worker function and scenario grid; package functions are
-# available on workers through load_all().
-parallel::clusterExport(
-  cl,
-  varlist = c("scenario_grid", "run_one_simulation"),
-  envir = environment()
-)
-
-results <- parallel::parLapplyLB(
-  cl,
-  X = seq_len(nrow(scenario_grid)),
-  fun = run_one_simulation,
-  scenario_grid = scenario_grid,
-  sim_dir = sim_dir,
-  n = n_sample,
-  grid_n_side = grid_n_side,
-  heteroskedastic_eps = heteroskedastic_eps,
-  eps_var_ratio = eps_var_ratio,
-  simulation_method = simulation_method,
-  parallel_deterministic = parallel_deterministic
-)
 
 # -------------------------------------------------------------------------
 # Status overview

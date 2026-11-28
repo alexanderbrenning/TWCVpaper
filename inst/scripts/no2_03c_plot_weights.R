@@ -73,35 +73,6 @@ estimator_labels <- c(
 # Helpers
 # -------------------------------------------------------------------------
 
-summarize_case_weight_vector <- function(w_case) {
-  w_case <- as.numeric(w_case)
-  w_case <- w_case[is.finite(w_case) & w_case >= 0]
-
-  if (length(w_case) == 0) {
-    return(data.frame(
-      n_cases = 0,
-      ess_case = NA_real_,
-      ess_fraction_case = NA_real_,
-      max_weight_case = NA_real_,
-      q95_weight_case = NA_real_,
-      gini_case = NA_real_,
-      stringsAsFactors = FALSE
-    ))
-  }
-
-  ess <- TWCVv1::effective_sample_size(w_case)
-
-  data.frame(
-    n_cases = length(w_case),
-    ess_case = ess,
-    ess_fraction_case = ess / length(w_case),
-    max_weight_case = max(w_case),
-    q95_weight_case = TWCVv1::q95_weight(w_case),
-    gini_case = TWCVv1::gini_coefficient(w_case),
-    stringsAsFactors = FALSE
-  )
-}
-
 extract_case_collapsed_weight_diagnostics <- function(res) {
   rows <- list()
   kk <- 0L
@@ -114,7 +85,7 @@ extract_case_collapsed_weight_diagnostics <- function(res) {
       wvec <- ww$weights %||% NULL
       if (is.null(wvec)) next
 
-      w_case <- TWCVv1::collapse_to_case_weights(
+      w_case <- collapse_to_case_weights(
         loss_df = loss_df,
         weights = wvec
       )

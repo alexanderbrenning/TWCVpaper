@@ -1,6 +1,6 @@
 Package: TWCVpaper
 Title: Target-Weighted Cross-Validation
-Version: 0.0.0.9000
+Version: 0.0.0.9100
 Authors@R: 
     person("Alexander", "Brenning", , "alexander.brenning@uni-jena.de", role = c("aut", "cre"))
 Description: Functions and examples related to Brenning, A., & Suesse, T. (2026). Aligning Validation with Deployment: Target-Weighted Cross-Validation for Spatial Prediction. arXiv preprint, <https://arxiv.org/abs/2603.29981>.
