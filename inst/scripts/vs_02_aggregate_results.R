@@ -319,12 +319,12 @@ summarize_virtual_species_results <- function(results_flat) {
       mean_deployment_rmse = mean(deployment_rmse, na.rm = TRUE),
       mean_estimate_rmse = mean(estimate_rmse, na.rm = TRUE),
 
-      bias_rmse = mean(bias_rmse, na.rm = TRUE),
       sd_rmse_error = stats::sd(bias_rmse, na.rm = TRUE),
+      bias_rmse = mean(bias_rmse, na.rm = TRUE),
       rmse_of_rmse_estimator = sqrt(mean(sqerr_rmse, na.rm = TRUE)),
 
-      bias_mse = mean(bias_mse, na.rm = TRUE),
       sd_mse_error = stats::sd(bias_mse, na.rm = TRUE),
+      bias_mse = mean(bias_mse, na.rm = TRUE),
       rmse_of_mse_estimator = sqrt(mean(sqerr_mse, na.rm = TRUE)),
 
       bias_mae = mean(bias_mae, na.rm = TRUE),
