@@ -75,16 +75,38 @@ make_plot_estimator_name <- function(scheme, estimator) {
 # Read raw result files
 # -------------------------------------------------------------------------
 
-read_virtual_species_results <- function(results_dir = "vs_results",
-                                         pattern = "^vsim_iter_.*\\.rds$") {
-  files <- list.files(results_dir, pattern = pattern, full.names = TRUE)
-
-  if (length(files) == 0) {
+read_virtual_species_results <- function(
+    results_dir = "vs_results",
+    pattern = "^vsim_iter_.*\\.rds$") {
+  
+  files <- sort(list.files(
+    results_dir,
+    pattern = pattern,
+    full.names = TRUE
+  ))
+  
+  if (length(files) == 0L) {
     stop("No result files found in: ", results_dir, call. = FALSE)
   }
-
-  objs <- lapply(files, readRDS)
+  
+  objs <- lapply(files, function(f) {
+    tryCatch(
+      readRDS(f),
+      error = function(e) {
+        stop(
+          "Cannot read result file: ", f,
+          "\nFile size: ", file.info(f)$size, " bytes",
+          "\nOriginal error: ", conditionMessage(e),
+          call. = FALSE
+        )
+      }
+    )
+  })
+  
   names(objs) <- basename(files)
+  
+  message("Successfully loaded ", length(objs), " result files.")
+  
   objs
 }
 
@@ -95,7 +117,7 @@ read_virtual_species_results <- function(results_dir = "vs_results",
 # Start from the package-level flattened result table and augment it with
 # deployment bias / MAE information plus plotting-oriented estimator labels.
 flatten_virtual_species_results_extended <- function(res_list) {
-  base_flat <- TWCVv1::flatten_virtual_species_results(res_list)
+  base_flat <- flatten_virtual_species_results(res_list)
 
   extra_rows <- list()
   kk <- 0L
@@ -255,7 +277,7 @@ flatten_weight_diagnostics <- function(res_list) {
 
             wvec <- ww$weights %||% NULL
             n_cases <- if (!is.null(wvec)) length(wvec) else NA_integer_
-            ess <- if (!is.null(wvec)) TWCVv1::effective_sample_size(wvec) else NA_real_
+            ess <- if (!is.null(wvec)) effective_sample_size(wvec) else NA_real_
 
             kk <- kk + 1L
             rows[[kk]] <- data.frame(
@@ -271,7 +293,7 @@ flatten_weight_diagnostics <- function(res_list) {
               ess = ess,
               ess_fraction = if (is.finite(ess) && is.finite(n_cases) && n_cases > 0) ess / n_cases else NA_real_,
               max_weight = if (!is.null(wvec)) max(wvec, na.rm = TRUE) else NA_real_,
-              gini = if (!is.null(wvec)) TWCVv1::gini_coefficient(wvec) else NA_real_,
+              gini = if (!is.null(wvec)) gini_coefficient(wvec) else NA_real_,
               balancing_vars = paste(ww$balancing_vars %||% character(0), collapse = ","),
               stringsAsFactors = FALSE
             )

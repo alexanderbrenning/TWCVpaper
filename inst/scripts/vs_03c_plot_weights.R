@@ -237,17 +237,17 @@ for (obj in res_list) {
           unit_id <- ww$unit_id %||% NULL
 
           # Task-level diagnostics
-          ess_task <- if (!is.null(wvec)) TWCVv1::effective_sample_size(wvec) else NA_real_
+          ess_task <- if (!is.null(wvec)) effective_sample_size(wvec) else NA_real_
           n_tasks <- if (!is.null(wvec)) length(wvec) else NA_integer_
 
           # Case-collapsed diagnostics
           case_w <- if (!is.null(wvec) && !is.null(unit_id)) {
-            TWCVv1::collapse_weights_by_id(wvec, unit_id)
+            collapse_weights_by_id(wvec, unit_id)
           } else {
             NULL
           }
 
-          ess_case <- if (!is.null(case_w)) TWCVv1::effective_sample_size(case_w) else NA_real_
+          ess_case <- if (!is.null(case_w)) effective_sample_size(case_w) else NA_real_
           n_cases_unique <- if (!is.null(case_w)) length(case_w) else NA_integer_
 
           kk <- kk + 1L
@@ -267,16 +267,16 @@ for (obj in res_list) {
             ess_task = ess_task,
             ess_fraction_task = if (!is.na(ess_task) && !is.na(n_tasks) && n_tasks > 0) ess_task / n_tasks else NA_real_,
             max_weight_task = if (!is.null(wvec)) max(wvec, na.rm = TRUE) else NA_real_,
-            q95_weight_task = if (!is.null(wvec)) TWCVv1::q95_weight(wvec) else NA_real_,
-            gini_task = if (!is.null(wvec)) TWCVv1::gini_coefficient(wvec) else NA_real_,
+            q95_weight_task = if (!is.null(wvec)) q95_weight(wvec) else NA_real_,
+            gini_task = if (!is.null(wvec)) gini_coefficient(wvec) else NA_real_,
 
             # Case-collapsed diagnostics
             n_cases = n_cases_unique,
             ess_case = ess_case,
             ess_fraction_case = if (!is.na(ess_case) && !is.na(n_cases_unique) && n_cases_unique > 0) ess_case / n_cases_unique else NA_real_,
             max_weight_case = if (!is.null(case_w)) max(case_w, na.rm = TRUE) else NA_real_,
-            q95_weight_case = if (!is.null(case_w)) TWCVv1::q95_weight(case_w) else NA_real_,
-            gini_case = if (!is.null(case_w)) TWCVv1::gini_coefficient(case_w) else NA_real_,
+            q95_weight_case = if (!is.null(case_w)) q95_weight(case_w) else NA_real_,
+            gini_case = if (!is.null(case_w)) gini_coefficient(case_w) else NA_real_,
 
             balancing_vars = paste(ww$balancing_vars %||% character(0), collapse = ","),
             stringsAsFactors = FALSE

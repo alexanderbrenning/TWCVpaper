@@ -51,7 +51,7 @@ simulation_method <- "chol"
 parallel_deterministic <- FALSE
 
 # Parallel settings
-n_workers <- 2
+n_workers <- 10
 worker_iseed <- 20260311
 
 # -------------------------------------------------------------------------
