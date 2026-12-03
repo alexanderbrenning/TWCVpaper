@@ -96,10 +96,6 @@
 #'   2018 population estimates on the 2 km grid, attribute \code{TOT_P_2018}.
 #'   See the provider's metadata and applicable terms of use at
 #'   \url{https://ec.europa.eu/eurostat/web/gisco/geodata/grids}.}
-#'   \item{Germany boundary}{Generalized polygon, most likely derived from
-#'   the Thematic Mapping World Borders Dataset. The precise source version
-#'   has not been established. The spatial mask is preserved in the archived
-#'   raster stack.}
 #' }
 #'
 #' @section Reproducibility:

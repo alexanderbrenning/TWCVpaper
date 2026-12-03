@@ -19,7 +19,7 @@ analyze_vs(
   random_cv_seed = NULL,
   spatial_cv_seed = NULL,
   knndm_seed = NULL,
-  n_buffered_tasks = 500,
+  n_buffered_tasks = 1000,
   max_holdout_frac = 0.1,
   predictor_vars = NULL,
   env_vars = NULL,

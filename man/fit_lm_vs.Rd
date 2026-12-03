@@ -22,7 +22,8 @@ fit_lm_vs(
 
 \item{trace}{Trace level for \code{stats::step()}.}
 
-\item{clamp}{Logical; whether predictions should be clamped to the interval \eqn{[0, 1]}.}
+\item{clamp}{Logical; whether predictions should be clamped to the interval
+\eqn{[0, 1]}.}
 
 \item{...}{Additional arguments passed to \code{stats::lm()}.}
 }

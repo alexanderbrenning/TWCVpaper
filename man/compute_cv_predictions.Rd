@@ -22,14 +22,11 @@ compute_cv_predictions(
 
 \item{model}{Model identifier passed to \code{fit_fun}.}
 
-\item{response}{Optional response variable name. If \code{NULL}, the function
-tries \code{z} and then \code{outcome}.}
+\item{response}{Optional response variable name. If \code{NULL}, the function tries \code{z} and then \code{outcome}.}
 
-\item{fit_fun}{Model-fitting function. It must accept at least
-\code{train_dat}, \code{model}, and \code{response}.}
+\item{fit_fun}{Model-fitting function. It must accept the training data as its first argument, and must also accept \code{model}, and \code{response}.}
 
-\item{predict_fun}{Prediction function. It must accept a fitted model object
-and \code{newdata}.}
+\item{predict_fun}{Prediction function. It must accept a fitted model object and \code{newdata}.}
 
 \item{verbose}{Verbosity level.}
 

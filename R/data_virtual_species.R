@@ -43,7 +43,7 @@
 #' File paths are relative to the package root. When using the installed package,
 #' use \code{system.file()} to locate the files:
 #' \preformatted{
-#' f <- system.file("data", package = "TWCVv1")
+#' f <- system.file("data", package = "TWCVpaper")
 #' spoly <- sf::st_read(dsn = file.path(f, "species_vdata.gpkg"),
 #'                      layer = "sampling_polygon")
 #' }

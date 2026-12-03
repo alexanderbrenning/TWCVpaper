@@ -4,21 +4,29 @@
 \alias{augment_buffered_task_descriptors}
 \title{Augment buffered CV task losses with descriptors}
 \usage{
-augment_buffered_task_descriptors(task_losses, sample_dat, grid_dat, task_vars)
+augment_buffered_task_descriptors(
+  task_losses,
+  sample_dat,
+  grid_dat,
+  task_vars = NULL
+)
 }
 \arguments{
-\item{task_losses}{Data frame containing \code{test_id}.}
+\item{task_losses}{Data frame of buffered CV losses containing
+\code{test_id}.}
 
 \item{sample_dat}{Sample data.}
 
-\item{grid_dat}{Grid data.}
+\item{grid_dat}{Grid or population data.}
 
 \item{task_vars}{Character vector of task-descriptor variables.}
 }
 \value{
-List with \code{losses} and \code{grid_tasks}.
+List with components \code{losses} and \code{grid_tasks}.
 }
 \description{
 Adds task-descriptor variables to buffered cross-validation task losses,
-using \code{test_id} to match tasks to sample locations.
+using \code{test_id} to match tasks to sample locations. The balancing
+variable \code{d} is set to the realized prediction distance under the
+buffered training configuration.
 }
