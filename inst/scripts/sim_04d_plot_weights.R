@@ -8,7 +8,7 @@
 #   supplementary figures used in the manuscript.
 #
 # Inputs:
-#   - `sim_aggregated/analysis_weight_diagnostics.rds`
+#   - `sim_aggregated/analysis_case_weights.rds`
 #   - `sim_aggregated/analysis_aggregated.rds`
 #
 # Outputs:
@@ -34,7 +34,7 @@ library(patchwork)
 # -------------------------------------------------------------------------
 
 agg_file <- file.path("sim_aggregated", "analysis_aggregated.rds")
-weight_file <- file.path("sim_aggregated", "analysis_weight_diagnostics.rds")
+weight_file <- file.path("sim_aggregated", "analysis_case_weights.rds")
 fig_dir <- "sim_figures"
 
 dir.create(fig_dir, showWarnings = FALSE, recursive = TRUE)
@@ -45,7 +45,27 @@ dir.create(fig_dir, showWarnings = FALSE, recursive = TRUE)
 
 agg <- readRDS(agg_file)
 est <- agg$estimators
-wdat_raw <- readRDS(weight_file)
+case_raw <- readRDS(weight_file)
+# The legacy weight diagnostics summarize individual validation tasks.
+# Use cumulative weights over original observations, including unused cases.
+stopifnot(all(c("file", "estimator", "case_id", "sum_weight", "n") %in% names(case_raw)))
+case_summary <- function(w, id, n) {
+  stopifnot(length(unique(n)) == 1L, is.finite(n[1]), n[1] >= length(w),
+            !anyNA(id), !anyDuplicated(id), all(is.finite(w)), all(w >= 0), sum(w) > 0)
+  w <- c(w, rep(0, n[1] - length(w)))
+  w <- w / mean(w)
+  summarize_weight_vector(w)
+}
+meta_cols <- c("file", "estimator", "model", "sampling_design", "trend_scenario", "eps_range", "heteroskedastic_eps")
+stopifnot(all(meta_cols %in% names(case_raw)))
+wdat_raw <- case_raw |>
+  dplyr::group_by(file, estimator) |>
+  dplyr::group_modify(function(.x, .y) {
+    meta <- .x[1, setdiff(meta_cols, c("file", "estimator")), drop = FALSE]
+    dplyr::bind_cols(meta, case_summary(.x$sum_weight, .x$case_id, .x$n))
+  }) |>
+  dplyr::ungroup()
+stopifnot(all(is.finite(wdat_raw$ess_fraction)), all(wdat_raw$ess_fraction <= 1 + 1e-10))
 
 # -------------------------------------------------------------------------
 # User settings
@@ -94,29 +114,29 @@ estimator_spec <- data.frame(
   label = c(
     "Model-based",
     "LOOCV",
-    "Random CV",
-    "Random IWCV (extended)",
-    "Random TWCV",
-    "Random TWCV (extended)",
-    "LOBOCV",
-    "LOBO TWCV",
-    "LOBO TWCV (extended)",
-    "Spatial kNNDM",
-    "Spatial kNNDM + DWCV",
-    "Spatial kNNDM + TWCV",
-    "Spatial kNNDM + TWCV (extended)",
-    "Feature kNNDM",
-    "Feature kNNDM + DWCV",
-    "Feature kNNDM + TWCV",
-    "Feature kNNDM (extended)",
-    "Feature kNNDM (extended) + DWCV",
-    "Feature kNNDM (extended) + TWCV (extended)",
-    "Buffered IWCV (extended)",
-    "Buffered DWCV",
-    "Buffered TWCV",
-    "Buffered TWCV (fine)",
-    "Buffered TWCV (extended)",
-    "Buffered TWCV (extended, fine)"
+    "Unweighted random CV",
+    "IW random CV",
+    "TW random CV",
+    "TW random CV (extended)",
+    "Unweighted LOBOCV",
+    "TW LOBOCV",
+    "TW LOBOCV (extended)",
+    "Unweighted spatial kNNDM CV",
+    "DW spatial kNNDM CV",
+    "TW spatial kNNDM CV",
+    "TW spatial kNNDM CV (extended)",
+    "Unweighted feature kNNDM CV",
+    "DW feature kNNDM CV",
+    "TW feature kNNDM CV",
+    "Unweighted feature kNNDM CV (extended)",
+    "DW feature kNNDM CV (extended)",
+    "TW feature kNNDM CV (extended)",
+    "IW target-buffered LOO CV",
+    "DW target-buffered LOO CV",
+    "TW target-buffered LOO CV",
+    "TW target-buffered LOO CV (fine)",
+    "TW target-buffered LOO CV (extended)",
+    "TW target-buffered LOO CV (extended, fine)"
   ),
   order = seq_len(25),
   keep = c(
@@ -257,6 +277,16 @@ if (nrow(wplot) == 0) {
 }
 
 wplot <- apply_estimator_spec(wplot, estimator_spec)
+# Drop CV only from weight-diagnostic labels; retain it in RMSE plots.
+weight_labels <- function(x) {
+  x <- gsub("LOBOCV", "LOBO", x, fixed = TRUE)
+  x <- gsub("LOOCV", "LOO", x, fixed = TRUE)
+  sub(" CV(?= |$)", "", x, perl = TRUE)
+}
+wplot$estimator_lab <- factor(
+  weight_labels(as.character(wplot$estimator_lab)),
+  levels = weight_labels(levels(wplot$estimator_lab))
+)
 
 wplot$sampling_design <- factor(
   wplot$sampling_design,
@@ -279,11 +309,11 @@ p_ess <- ggplot(wplot, aes(x = estimator_lab, y = ess_fraction)) +
   diag_theme +
   labs(
     x = NULL,
-    y = "ESS / n"
+    y = "Case ESS / n"
   )
 
 print(p_ess)
-save_plot(p_ess, "sfig4a.png", width = 9, height = 3.5, fig_dir = fig_dir)
+save_plot(p_ess, "sfig4a.png", width = 10, height = 5, fig_dir = fig_dir)
 
 # -------------------------------------------------------------------------
 # Figure sfig4b: 95th-percentile weight
@@ -297,11 +327,11 @@ p_q95 <- ggplot(wplot, aes(x = estimator_lab, y = q95_weight)) +
   diag_theme +
   labs(
     x = NULL,
-    y = "95th percentile weight"
+    y = "95th percentile relative case weight"
   )
 
 print(p_q95)
-save_plot(p_q95, "sfig4b.png", width = 9, height = 3.5, fig_dir = fig_dir)
+save_plot(p_q95, "sfig4b.png", width = 10, height = 5, fig_dir = fig_dir)
 
 # -------------------------------------------------------------------------
 # Mean RMSE estimator error: focal scenario
@@ -323,7 +353,7 @@ dat <- apply_estimator_spec(dat, estimator_spec)
 dat$model <- factor(
   dat$model,
   levels = c("rf", "ked"),
-  labels = c("Random forest", "Regression-kriging")
+  labels = c("Random forest", "Heteroskedastic regression-kriging")
 )
 
 dat$sampling_design <- factor(
@@ -355,7 +385,7 @@ p4c <- ggplot(mean_tbl[sel_rf, , drop = FALSE], aes(x = estimator_lab, y = mean_
     width = 0
   ) +
   coord_flip() +
-  scale_y_continuous(limits = c(-0.30, 0.10)) +
+  scale_y_continuous() +
   facet_grid(model ~ sampling_design) +
   diag_theme +
   labs(
@@ -365,7 +395,7 @@ p4c <- ggplot(mean_tbl[sel_rf, , drop = FALSE], aes(x = estimator_lab, y = mean_
 
 print(p4c)
 
-sel_ked <- mean_tbl$model == "Regression-kriging"
+sel_ked <- mean_tbl$model == "Heteroskedastic regression-kriging"
 p4d <- ggplot(mean_tbl[sel_ked, , drop = FALSE], aes(x = estimator_lab, y = mean_rmse_error)) +
   geom_hline(yintercept = 0, linetype = 2) +
   geom_point() +
@@ -377,7 +407,7 @@ p4d <- ggplot(mean_tbl[sel_ked, , drop = FALSE], aes(x = estimator_lab, y = mean
     width = 0
   ) +
   coord_flip() +
-  scale_y_continuous(limits = c(-0.30, 0.10)) +
+  scale_y_continuous() +
   facet_grid(model ~ sampling_design) +
   diag_theme +
   labs(
@@ -394,7 +424,7 @@ print(p4d)
 combined_sfig4 <- p_ess / p_q95 / p4c / p4d
 
 print(combined_sfig4)
-save_plot(combined_sfig4, "sfig4.png", width = 9, height = 8, fig_dir = fig_dir)
+save_plot(combined_sfig4, "sfig4.png", width = 10, height = 15, fig_dir = fig_dir)
 
 # -------------------------------------------------------------------------
 # Optional summary tables
@@ -409,3 +439,6 @@ saveRDS(
   wplot,
   file.path("sim_aggregated", "focal_scenario_weight_diagnostics.rds")
 )
+
+# Compact publication version; retain the original four-panel plot.
+save_plot(p_ess / p_q95, "sfig4_compact.png", width = 10, height = 8, fig_dir = fig_dir)

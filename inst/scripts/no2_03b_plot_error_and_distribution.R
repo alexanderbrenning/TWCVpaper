@@ -4,7 +4,7 @@
 # Purpose:
 #   Generate manuscript figures for the NO2 case study, including:
 #     1) estimated deployment RMSE by estimator and model
-#     2) empirical task distributions in (population density, d) space
+#     2) empirical task distributions in (population count, d) space
 #
 # Inputs:
 #   - no2_results/res_no2.rds
@@ -73,7 +73,7 @@ design_labels <- c(
   cv_spatial = "LOBO CV",
   cv_knndm_geo = "Spatial kNNDM",
   cv_knndm_feature = "Feature-kNNDM",
-  buffered_loo = "Buffered LOO"
+  buffered_loo = "Target-buffered LOO"
 )
 
 # Estimator specification:
@@ -81,7 +81,8 @@ design_labels <- c(
 # - label: plot label
 # - keep: whether this estimator is currently shown
 #
-# Current keep-selection matches the active manuscript figure.
+# Full comparison retains every originally listed variant; the main plot
+# uses the principal subset below.
 estimator_spec <- data.frame(
   estimator_id = c(
     "model_based",
@@ -99,21 +100,41 @@ estimator_spec <- data.frame(
   label = c(
     "Model-based",
     "LOOCV",
-    "Random CV",
-    "Random CV IWCV",
-    "Random CV TWCV",
-    "LOBOCV",
-    "Spatial kNNDM",
-    "Feature kNNDM",
-    "Buffered IWCV",
-    "Buffered DWCV",
-    "Buffered TWCV"
+    "Unweighted random CV",
+    "IW random CV",
+    "TW random CV",
+    "Unweighted LOBOCV",
+    "Unweighted spatial kNNDM CV",
+    "Unweighted feature kNNDM CV",
+    "IW target-buffered LOO CV",
+    "DW target-buffered LOO CV",
+    "TW target-buffered LOO CV"
   ),
-  keep = TRUE,
   stringsAsFactors = FALSE
 )
 
-keep_estimator_ids <- estimator_spec$estimator_id[estimator_spec$keep]
+# Principal comparisons only; factor levels run bottom to top after coord_flip().
+principal_ids <- c(
+  "buffered_twcv",
+  "random_twcv",
+  "buffered_iwcv",
+  "random_iwcv",
+  "knndm_feature_unweighted",
+  "buffered_dwcv",
+  "knndm_geo_unweighted",
+  "spatial_unweighted",
+  "random_unweighted"
+)
+# Keep other variants in the full supplementary plots, below the principal group.
+# TW, IW and DW denote target, importance and distance weighting.
+estimator_spec$order <- match(
+  estimator_spec$estimator_id,
+  c(setdiff(estimator_spec$estimator_id, principal_ids), rev(principal_ids))
+)
+estimator_spec$keep <- TRUE
+
+keep_estimator_ids <- estimator_spec$estimator_id[order(estimator_spec$order)]
+keep_estimator_ids <- keep_estimator_ids[keep_estimator_ids %in% estimator_spec$estimator_id[estimator_spec$keep]]
 
 # -------------------------------------------------------------------------
 # Small helpers
@@ -198,9 +219,8 @@ plot_dat <- est_long %>%
 # \caption{
 # Estimated deployment RMSE in the NO$_2$ case study for selected validation
 # estimators. Symbols and colors distinguish the random forest and
-# regression-kriging models. The model-based uncertainty estimate is shown
-# alongside unweighted CV and deployment-oriented weighted estimators for the
-# main validation designs.
+# regression-kriging models. The full supplementary version additionally
+# includes model-based estimates and ordinary LOOCV.
 # }
 # \label{fig:no2_rmse_by_estimator}
 # \end{figure}
@@ -238,12 +258,14 @@ p_rmse <- ggplot(
     color = "Model"
   )
 
-print(p_rmse)
-save_plot(p_rmse, "aqfig3.png", width = 5, height = 2.5, fig_dir = fig_dir)
+save_plot(p_rmse, "aqsfig_full_rmse.png", width = 7, height = 3.5, fig_dir = fig_dir)
+p_rmse_main <- p_rmse %+% dplyr::filter(plot_dat, metric == "rmse", estimator_id %in% principal_ids)
+print(p_rmse_main)
+save_plot(p_rmse_main, "aqfig3.png", width = 7, height = 3, fig_dir = fig_dir)
 
 # -------------------------------------------------------------------------
 # Figure 2:
-# Joint task distribution in (population density, d) space
+# Joint task distribution in (population count, d) space
 # -------------------------------------------------------------------------
 
 extract_task_distribution_no2 <- function(res,
@@ -273,13 +295,13 @@ extract_task_distribution_no2 <- function(res,
     out[[k]] <- add_tasks(res$tasks$grid_tasks, "Deployment", n_grid); k <- k + 1L
   }
   if (!is.null(res$loocv$losses)) {
-    out[[k]] <- add_tasks(res$loocv$losses, "LOOCV", n_loocv); k <- k + 1L
+    out[[k]] <- add_tasks(res$loocv$losses, "LOO", n_loocv); k <- k + 1L
   }
   if (!is.null(res$cv_random$losses)) {
-    out[[k]] <- add_tasks(res$cv_random$losses, "Random CV", n_random); k <- k + 1L
+    out[[k]] <- add_tasks(res$cv_random$losses, "Random", n_random); k <- k + 1L
   }
   if (!is.null(res$cv_spatial$losses)) {
-    out[[k]] <- add_tasks(res$cv_spatial$losses, "Spatial CV", n_spatial); k <- k + 1L
+    out[[k]] <- add_tasks(res$cv_spatial$losses, "LOBO", n_spatial); k <- k + 1L
   }
   if (!is.null(res$cv_knndm_geo$losses)) {
     out[[k]] <- add_tasks(res$cv_knndm_geo$losses, "Geo kNNDM", n_knndm); k <- k + 1L
@@ -288,7 +310,7 @@ extract_task_distribution_no2 <- function(res,
     out[[k]] <- add_tasks(res$cv_knndm_feature$losses, "Feature kNNDM", n_knndm); k <- k + 1L
   }
   if (!is.null(res$buffered_loo$results$losses)) {
-    out[[k]] <- add_tasks(res$buffered_loo$results$losses, "Buffered LOO", n_buffered); k <- k + 1L
+    out[[k]] <- add_tasks(res$buffered_loo$results$losses, "Target-buffered LOO", n_buffered); k <- k + 1L
   }
 
   out <- out[!vapply(out, is.null, logical(1))]
@@ -301,19 +323,18 @@ extract_task_distribution_no2 <- function(res,
 
 task_df <- extract_task_distribution_no2(res_no2$results$rf)
 
-task_df$task_type[task_df$task_type == "Spatial CV"] <- "LOBOCV"
 task_df$task_type[task_df$task_type == "Geo kNNDM"] <- "Spatial kNNDM"
 
 task_df$task_type <- factor(
   task_df$task_type,
   levels = c(
     "Deployment",
-    "LOOCV",
-    "Random CV",
-    "LOBOCV",
+    "Target-buffered LOO",
+    "Random",
+    "LOBO",
     "Spatial kNNDM",
     "Feature kNNDM",
-    "Buffered LOO"
+    "LOO"
   )
 )
 
@@ -361,7 +382,7 @@ freq_df$d_mid <- d_mids[freq_df$d_bin]
 # \centering
 # \includegraphics[width=\textwidth]{fig_no2_popd_d_empirical_frequency.png}
 # \caption{
-# Joint task distribution in the space of local population density and
+# Joint task distribution in the space of population count and
 # prediction distance in the NO$_2$ case study. Relative frequencies are shown
 # separately for the deployment target and for the task distributions induced
 # by the different validation designs. This figure visualizes where validation
@@ -377,11 +398,22 @@ p_popd_d <- ggplot(freq_df, aes(x = x_mid, y = d_mid, fill = freq)) +
     trans = "sqrt"
   ) +
   facet_wrap(~ task_type, ncol = 4) +
+  scale_y_continuous(labels = function(x) x / 1000) +
   theme_bw() +
   labs(
-    x = "log(1 + local population density)",
-    y = "Prediction distance d"
+    x = "log(1 + population count)",
+    y = "Prediction distance (km)"
   )
 
-print(p_popd_d)
-save_plot(p_popd_d, "aqfig2.png", width = 12, height = 5, fig_dir = fig_dir)
+message("Task-distribution facet labels: ",
+        paste(levels(droplevels(freq_df$task_type)), collapse = ", "))
+save_plot(p_popd_d, "aqsfig_full_tasks.png", width = 12, height = 5, fig_dir = fig_dir)
+p_popd_d_main <- (p_popd_d %+% dplyr::filter(freq_df, task_type != "LOO")) +
+  facet_wrap(~ task_type, ncol = 3)
+print(p_popd_d_main)
+save_plot(p_popd_d_main, "aqfig2.png", width = 9, height = 5, fig_dir = fig_dir)
+
+message("Task-distribution figures saved to: ",
+        normalizePath(file.path(fig_dir, "aqfig2.png"), winslash = "/"),
+        "\n",
+        normalizePath(file.path(fig_dir, "aqsfig_full_tasks.png"), winslash = "/"))

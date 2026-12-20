@@ -46,46 +46,59 @@ filter_model <- NULL
 filter_sampling_design <- NULL
 
 # Estimator specification for plotting:
-# - keep   : include in plots/tables
 # - order  : plotting order
 # - label  : display label
 #
-# The current selection matches the figures used in the paper.
+# Full supplementary comparisons use all listed estimators.
+# The principal figure uses the subset below; only saved estimates are plotted.
 estimator_spec <- data.frame(
   estimator = c(
     "model_based",
     "loocv",
     "random_unweighted",
     "random_iwcv",
+    "random_twcv",
     "spatial_unweighted",
     "knndm_geo_unweighted",
+    "knndm_geo_twcv",
     "knndm_feature_unweighted",
     "buffered_iwcv",
     "buffered_dwcv",
     "buffered_twcv"
   ),
-  order = c(
-    1, 2,
-    3, 4,
-    5,
-    6,
-    7,
-    8, 9, 10
-  ),
   label = c(
     "Model-based",
     "LOOCV",
-    "Random CV",
-    "Random IWCV",
-    "LOBOCV",
-    "Spatial kNNDM",
-    "Feature kNNDM",
-    "Buffered IWCV",
-    "Buffered DWCV",
-    "Buffered TWCV"
+    "Unweighted random CV",
+    "IW random CV",
+    "TW random CV",
+    "Unweighted LOBOCV",
+    "Unweighted spatial kNNDM CV",
+    "TW spatial kNNDM CV",
+    "Unweighted feature kNNDM CV",
+    "IW target-buffered LOO CV",
+    "DW target-buffered LOO CV",
+    "TW target-buffered LOO CV"
   ),
   stringsAsFactors = FALSE
 )
+
+# Principal comparisons only; factor levels run bottom to top after coord_flip().
+principal_ids <- c(
+  "buffered_twcv",
+  "random_twcv",
+  "buffered_iwcv",
+  "random_iwcv",
+  "knndm_feature_unweighted",
+  "buffered_dwcv",
+  "knndm_geo_unweighted",
+  "spatial_unweighted",
+  "random_unweighted"
+)
+# Keep other variants in the full supplementary plots, below the principal group.
+# TW, IW and DW denote target, importance and distance weighting.
+comparison_ids <- c(append(principal_ids, "knndm_geo_twcv", after = 2L), "loocv", "model_based")
+estimator_spec$order <- match(estimator_spec$estimator, rev(comparison_ids))
 
 # -------------------------------------------------------------------------
 # Small helpers
@@ -138,10 +151,12 @@ summarize_rmse_error <- function(x,
 
   out <- lapply(pieces, function(d) {
     first <- d[1, group_vars, drop = FALSE]
+    # Count only finite replicate errors in the Monte Carlo interval.
+    d$rmse_error[!is.finite(d$rmse_error)] <- NA_real_
 
     data.frame(
       first,
-      n = nrow(d),
+      n = sum(is.finite(d$rmse_error)),
       mean_rmse_error = mean(d$rmse_error, na.rm = TRUE),
       median_rmse_error = stats::median(d$rmse_error, na.rm = TRUE),
       sd_rmse_error = stats::sd(d$rmse_error, na.rm = TRUE),
@@ -196,7 +211,27 @@ if (length(files) == 0) {
   stop("No result files found in '", results_dir, "'.", call. = FALSE)
 }
 
-res_list <- lapply(files, readRDS)
+res_list <- lapply(files, function(f) {
+  obj <- readRDS(f)
+  # The figures need estimator summaries, weights and case IDs only.
+  obj$diagnostics <- NULL
+  for (design in names(obj$results)) {
+    for (model in names(obj$results[[design]])) {
+      rr <- obj$results[[design]][[model]]
+      rr$tasks <- NULL
+      for (nm in c("loocv", "cv_random", "cv_spatial", "cv_knndm_geo",
+                   "cv_knndm_feature", "buffered_loo")) {
+        if (!is.null(rr[[nm]])) {
+          rr[[nm]]$losses <- NULL
+          rr[[nm]]$folds <- NULL
+          rr[[nm]]$task_object <- NULL
+        }
+      }
+      obj$results[[design]][[model]] <- rr
+    }
+  }
+  obj
+})
 
 # -------------------------------------------------------------------------
 # Build plotting table from saved result objects
@@ -306,6 +341,27 @@ if (nrow(dat) == 0) {
 # Apply estimator specification
 # -------------------------------------------------------------------------
 
+# The virtual-species analysis stores target weighting as twcv_extended,
+# which make_estimator_name() maps to random_twcv for random resampling.
+# Older saved runs may not contain this estimate; do not refit models here.
+random_twcv_valid <- dat$estimator == "random_twcv" &
+  is.finite(dat$rmse_error)
+if (any(random_twcv_valid)) {
+  message("TW random CV: ", sum(random_twcv_valid),
+          " finite replicate-level estimates found.")
+} else {
+  warning("No finite TW random CV estimates in the selected saved results; ",
+          "this estimator will not be shown.", call. = FALSE)
+  dat <- dat[dat$estimator != "random_twcv", , drop = FALSE]
+}
+
+tw_knndm_valid <- dat$estimator == "knndm_geo_twcv" & is.finite(dat$rmse_error)
+message("TW spatial kNNDM CV: ", sum(tw_knndm_valid), " finite replicate-level estimates found.")
+if (!any(tw_knndm_valid)) {
+  warning("No finite TW spatial kNNDM CV estimates in saved results; omitting estimator.", call. = FALSE)
+  dat <- dat[dat$estimator != "knndm_geo_twcv", , drop = FALSE]
+}
+
 dat <- dat %>%
   dplyr::filter(estimator %in% estimator_spec$estimator) %>%
   dplyr::left_join(estimator_spec, by = "estimator")
@@ -402,7 +458,7 @@ p2 <- ggplot(mean_tbl, aes(x = estimator_lab, y = mean_rmse_error)) +
     width = 0,
     na.rm = TRUE
   ) +
-  coord_flip(ylim = c(-0.15, 0.15)) +
+  coord_flip() +
   facet_grid(model ~ sampling_design, drop = FALSE) +
   theme_bw() +
   labs(
@@ -411,7 +467,17 @@ p2 <- ggplot(mean_tbl, aes(x = estimator_lab, y = mean_rmse_error)) +
   )
 
 print(p2)
-save_plot(p2, "vsfig2.png", width = 7, height = 3, fig_dir = fig_dir)
+save_plot(p2, "vsfig2.png", width = 9, height = 4.5, fig_dir = fig_dir)
+
+# Main-text comparison; retain full figures under their existing filenames.
+principal_tbl <- dplyr::filter(mean_tbl, estimator %in% principal_ids)
+if (nrow(principal_tbl) == 0) {
+  stop("No principal estimator rows found.", call. = FALSE)
+}
+p2_main <- (p2 %+% principal_tbl) +
+  coord_flip(ylim = c(-0.12, 0.12))
+print(p2_main)
+save_plot(p2_main, "vfig1.png", width = 9, height = 4, fig_dir = fig_dir)
 
 # -------------------------------------------------------------------------
 # Plot 2: Standard deviation of RMSE estimator error
@@ -433,7 +499,7 @@ save_plot(p2, "vsfig2.png", width = 7, height = 3, fig_dir = fig_dir)
 
 p3 <- ggplot(mean_tbl, aes(x = estimator_lab, y = sd_rmse_error)) +
   geom_point(na.rm = TRUE) +
-  coord_flip(ylim = c(0, 0.08)) +
+  coord_flip() +
   facet_grid(model ~ sampling_design, drop = FALSE) +
   theme_bw() +
   labs(
@@ -442,4 +508,14 @@ p3 <- ggplot(mean_tbl, aes(x = estimator_lab, y = sd_rmse_error)) +
   )
 
 print(p3)
-save_plot(p3, "vsfig3.png", width = 7, height = 3, fig_dir = fig_dir)
+save_plot(p3, "vsfig3.png", width = 9, height = 4.5, fig_dir = fig_dir)
+p3_main <- p3 %+% principal_tbl
+save_plot(p3_main, "vsfig_main_sd.png", width = 9, height = 4, fig_dir = fig_dir)
+
+# Combined bias--variability criterion, without clipping the error axis.
+p_rmsee <- ggplot(mean_tbl, aes(x = estimator_lab, y = rmse_of_rmse_error)) +
+  geom_point(na.rm = TRUE) + coord_flip() +
+  scale_y_continuous(breaks = seq(0, 0.15, by = 0.05)) +
+  facet_grid(model ~ sampling_design, drop = FALSE) + theme_bw() +
+  labs(x = NULL, y = "Root mean squared RMSE estimation error")
+save_plot(p_rmsee, "vsfig_rmsee.png", width = 9, height = 4.5, fig_dir = fig_dir)

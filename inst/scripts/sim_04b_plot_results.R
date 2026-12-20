@@ -86,67 +86,62 @@ estimator_spec <- data.frame(
   label = c(
     "Model-based",
     "LOOCV",
-    "Random CV",
-    "Random IWCV (extended)",
-    "Random TWCV",
-    "Random TWCV (extended)",
-    "LOBOCV",
-    "LOBO TWCV",
-    "LOBO TWCV (extended)",
-    "Spatial kNNDM",
-    "Spatial kNNDM + DWCV",
-    "Spatial kNNDM + TWCV",
-    "Spatial kNNDM + TWCV (extended)",
-    "Feature kNNDM",
-    "Feature kNNDM + DWCV",
-    "Feature kNNDM + TWCV",
-    "Feature kNNDM (extended)",
-    "Feature kNNDM (extended) + DWCV",
-    "Feature kNNDM (extended) + TWCV (extended)",
-    "Buffered IWCV (extended)",
-    "Buffered DWCV",
-    "Buffered TWCV",
-    "Buffered TWCV (fine)",
-    "Buffered TWCV (extended)",
-    "Buffered TWCV (extended, fine)"
-  ),
-  order = seq_len(25),
-  keep = c(
-    TRUE,   # model_based
-    TRUE,   # loocv
-    TRUE,   # random_unweighted
-    TRUE,   # random_iwcv
-    TRUE,   # random_twcv
-    FALSE,  # random_twcv_extended
-    TRUE,   # spatial_unweighted
-    FALSE,  # spatial_twcv
-    FALSE,  # spatial_twcv_extended
-    TRUE,   # knndm_geo_unweighted
-    FALSE,  # knndm_geo_dwcv
-    FALSE,  # knndm_geo_twcv
-    FALSE,  # knndm_geo_twcv_extended
-    TRUE,   # knndm_feature_unweighted
-    FALSE,  # knndm_feature_dwcv
-    FALSE,  # knndm_feature_twcv
-    FALSE,  # knndm_feature_extended_unweighted
-    FALSE,  # knndm_feature_extended_dwcv
-    FALSE,  # knndm_feature_extended_twcv_extended
-    TRUE,   # buffered_iwcv
-    TRUE,   # buffered_dwcv
-    TRUE,   # buffered_twcv
-    FALSE,  # buffered_twcv_fine
-    FALSE,  # buffered_twcv_extended
-    FALSE   # buffered_twcv_extended_fine
+    "Unweighted random CV",
+    "IW random CV",
+    "TW random CV",
+    "TW random CV (extended)",
+    "Unweighted LOBOCV",
+    "TW LOBOCV",
+    "TW LOBOCV (extended)",
+    "Unweighted spatial kNNDM CV",
+    "DW spatial kNNDM CV",
+    "TW spatial kNNDM CV",
+    "TW spatial kNNDM CV (extended)",
+    "Unweighted feature kNNDM CV",
+    "DW feature kNNDM CV",
+    "TW feature kNNDM CV",
+    "Unweighted feature kNNDM CV (extended)",
+    "DW feature kNNDM CV (extended)",
+    "TW feature kNNDM CV (extended)",
+    "IW target-buffered LOO CV",
+    "DW target-buffered LOO CV",
+    "TW target-buffered LOO CV",
+    "TW target-buffered LOO CV (fine)",
+    "TW target-buffered LOO CV (extended)",
+    "TW target-buffered LOO CV (extended, fine)"
   ),
   stringsAsFactors = FALSE
 )
 
-# Optional filters; set to NULL to keep all
+# Principal comparisons only; factor levels run bottom to top after coord_flip().
+principal_ids <- c(
+  "buffered_twcv",
+  "random_twcv",
+  "buffered_iwcv",
+  "random_iwcv",
+  "knndm_feature_unweighted",
+  "buffered_dwcv",
+  "knndm_geo_unweighted",
+  "spatial_unweighted",
+  "random_unweighted"
+)
+# Keep other variants in the full supplementary plots, below the principal group.
+# TW, IW and DW denote target, importance and distance weighting.
+# IWCV still uses the extended descriptor set as described in the Methods.
+estimator_spec$order <- match(
+  estimator_spec$estimator,
+  c(setdiff(estimator_spec$estimator, principal_ids), rev(principal_ids))
+)
+estimator_spec$keep <- estimator_spec$estimator %in% principal_ids
+
+# The main performance figure and the task-distribution figure describe
+# the same representative scenario (strong trend, rho = 0.1).
+# Set these filters to NULL to pool the respective settings instead.
 filter_model <- NULL
 filter_sampling_design <- NULL
-filter_trend_scenario <- NULL
-filter_eps_range <- NULL
-filter_heteroskedastic <- NULL
+filter_trend_scenario <- "strong"
+filter_eps_range <- 0.1
+filter_heteroskedastic <- TRUE
 
 # -------------------------------------------------------------------------
 # Helpers
@@ -191,10 +186,12 @@ summarize_rmse_error <- function(
 
   out <- lapply(pieces, function(d) {
     first <- d[1, group_vars, drop = FALSE]
+    # Count only finite replicate errors in the Monte Carlo interval.
+    d$rmse_error[!is.finite(d$rmse_error)] <- NA_real_
 
     data.frame(
       first,
-      n = nrow(d),
+      n = sum(is.finite(d$rmse_error)),
       mean_rmse_error = mean(d$rmse_error, na.rm = TRUE),
       median_rmse_error = stats::median(d$rmse_error, na.rm = TRUE),
       sd_rmse_error = stats::sd(d$rmse_error, na.rm = TRUE),
@@ -258,7 +255,7 @@ dat <- apply_estimator_spec(dat, estimator_spec)
 dat$model <- factor(
   dat$model,
   levels = c("rf", "ked"),
-  labels = c("Random forest", "Regression-kriging")
+  labels = c("Random forest", "Heteroskedastic regression-kriging")
 )
 
 dat$sampling_design <- factor(
@@ -319,13 +316,13 @@ extract_task_distribution_from_result <- function(res,
     out[[k]] <- add_tasks(res$tasks$grid_tasks, "Deployment", n_grid); k <- k + 1L
   }
   if (!is.null(res$loocv) && !is.null(res$loocv$losses)) {
-    out[[k]] <- add_tasks(res$loocv$losses, "LOOCV", n_loocv); k <- k + 1L
+    out[[k]] <- add_tasks(res$loocv$losses, "LOO", n_loocv); k <- k + 1L
   }
   if (!is.null(res$cv_random) && !is.null(res$cv_random$losses)) {
-    out[[k]] <- add_tasks(res$cv_random$losses, "Random CV", n_random); k <- k + 1L
+    out[[k]] <- add_tasks(res$cv_random$losses, "Random", n_random); k <- k + 1L
   }
   if (!is.null(res$cv_spatial) && !is.null(res$cv_spatial$losses)) {
-    out[[k]] <- add_tasks(res$cv_spatial$losses, "LOBOCV", n_spatial); k <- k + 1L
+    out[[k]] <- add_tasks(res$cv_spatial$losses, "LOBO", n_spatial); k <- k + 1L
   }
   if (!is.null(res$cv_knndm_geo) && !is.null(res$cv_knndm_geo$losses)) {
     out[[k]] <- add_tasks(res$cv_knndm_geo$losses, "Spatial kNNDM", n_knndm); k <- k + 1L
@@ -336,7 +333,7 @@ extract_task_distribution_from_result <- function(res,
   if (!is.null(res$buffered_loo) &&
       !is.null(res$buffered_loo$results) &&
       !is.null(res$buffered_loo$results$losses)) {
-    out[[k]] <- add_tasks(res$buffered_loo$results$losses, "Buffered LOO", n_buffered); k <- k + 1L
+    out[[k]] <- add_tasks(res$buffered_loo$results$losses, "Target-buffered LOO", n_buffered); k <- k + 1L
   }
 
   out <- out[!vapply(out, is.null, logical(1))]
@@ -369,12 +366,12 @@ p7_task_df$task_type <- factor(
   p7_task_df$task_type,
   levels = c(
     "Deployment",
-    "LOOCV",
-    "Random CV",
-    "LOBOCV",
+    "Target-buffered LOO",
+    "Random",
+    "LOBO",
     "Spatial kNNDM",
     "Feature kNNDM",
-    "Buffered LOO"
+    "LOO"
   )
 )
 
@@ -420,8 +417,11 @@ p7 <- ggplot(p7_freq, aes(x = x_mid, y = d_mid, fill = freq)) +
     y = "Prediction distance d"
   )
 
-print(p7)
-save_plot(p7, "fig2.png", width = 9, height = 5, fig_dir = fig_dir)
+# Preserve the full task distribution, then omit only ordinary LOOCV.
+save_plot(p7, "sfig_full_tasks.png", width = 9, height = 5, fig_dir = fig_dir)
+p7_main <- p7 %+% dplyr::filter(p7_freq, task_type != "LOO")
+print(p7_main)
+save_plot(p7_main, "fig2.png", width = 9, height = 5, fig_dir = fig_dir)
 
 # -------------------------------------------------------------------------
 # Figure 3: mean RMSE estimator error with uncertainty bars
@@ -453,7 +453,7 @@ p2 <- ggplot(mean_tbl, aes(x = estimator_lab, y = mean_rmse_error)) +
   )
 
 print(p2)
-save_plot(p2, "fig3.png", width = 7, height = 4, fig_dir = fig_dir)
+save_plot(p2, "fig3.png", width = 9, height = 4.5, fig_dir = fig_dir)
 
 # -------------------------------------------------------------------------
 # Supplementary figure 1: SD of RMSE estimator error
@@ -462,7 +462,7 @@ save_plot(p2, "fig3.png", width = 7, height = 4, fig_dir = fig_dir)
 p3 <- ggplot(mean_tbl, aes(x = estimator_lab, y = sd_rmse_error)) +
   geom_hline(yintercept = 0, linetype = 2) +
   geom_point() +
-  scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.05))) +
+  scale_y_continuous(breaks = scales::breaks_pretty(n = 4), limits = c(0, NA), expand = expansion(mult = c(0, 0.05))) +
   coord_flip() +
   facet_grid(model ~ sampling_design) +
   theme_bw() +
@@ -472,4 +472,4 @@ p3 <- ggplot(mean_tbl, aes(x = estimator_lab, y = sd_rmse_error)) +
   )
 
 print(p3)
-save_plot(p3, "sfig1.png", width = 7, height = 4, fig_dir = fig_dir)
+save_plot(p3, "sfig1.png", width = 9, height = 4.5, fig_dir = fig_dir)

@@ -53,20 +53,21 @@ res_rep <- res_no2$results$rf
 # User settings
 # -------------------------------------------------------------------------
 
+# Factor levels are bottom-to-top after coord_flip().
 estimator_levels <- c(
-  "random_iwcv",
-  "random_twcv",
-  "buffered_iwcv",
   "buffered_dwcv",
+  "random_iwcv",
+  "buffered_iwcv",
+  "random_twcv",
   "buffered_twcv"
 )
 
 estimator_labels <- c(
-  random_iwcv = "Random CV IWCV",
-  random_twcv = "Random CV TWCV",
-  buffered_iwcv = "Buffered LOO IWCV",
-  buffered_dwcv = "Buffered LOO DWCV",
-  buffered_twcv = "Buffered LOO TWCV"
+  random_iwcv = "IW random",
+  random_twcv = "TW random",
+  buffered_iwcv = "IW target-buffered LOO",
+  buffered_dwcv = "DW target-buffered LOO",
+  buffered_twcv = "TW target-buffered LOO"
 )
 
 # -------------------------------------------------------------------------
@@ -90,6 +91,12 @@ extract_case_collapsed_weight_diagnostics <- function(res) {
         weights = wvec
       )
 
+      n_original <- res$meta$n_sample
+      stopifnot(length(n_original) == 1L, is.finite(n_original),
+                length(w_case) <= n_original, all(is.finite(w_case)),
+                all(w_case >= 0), sum(w_case) > 0)
+      w_case <- c(w_case, rep(0, n_original - length(w_case)))
+      w_case <- w_case / mean(w_case)
       diag_row <- summarize_case_weight_vector(w_case)
 
       kk <<- kk + 1L
@@ -127,7 +134,7 @@ extract_case_collapsed_weight_diagnostics <- function(res) {
     )
   }
 
-  # Buffered LOO
+  # Target-buffered LOO
   if (!is.null(res$buffered_loo) &&
       !is.null(res$buffered_loo$results) &&
       !is.null(res$buffered_loo$results$losses) &&
@@ -255,7 +262,7 @@ p_ess_case <- plot_weight_diag_case(
 p_q95_case <- plot_weight_diag_case(
   dat = wplot,
   yvar = "q95_weight_case",
-  ylab = "95th percentile weight",
+  ylab = "95th percentile relative case weight",
   title = NULL
 )
 
@@ -264,8 +271,8 @@ print(p_ess_case + p_q95_case)
 save_plot(
   p_ess_case + p_q95_case,
   filename = "aqsfig2.png",
-  width = 7,
-  height = 2,
+  width = 8,
+  height = 2.5,
   fig_dir = fig_dir
 )
 

@@ -151,13 +151,18 @@ fit_model_sim <- function(sample_dat,
                             e_star = e_star
     )
 
-    train_sf <- sf::st_as_sf(train_data, coords = c("x", "y"), crs = NA)
+    # Pool residuals at coincident coordinates only for the spatial model.
+    krige_data <- stats::aggregate(e_star ~ x + y, data = train_data, FUN = mean)
+    if (nrow(krige_data) == nrow(train_data)) {
+      krige_data <- train_data[, c("x", "y", "e_star")]
+    }
+    train_sf <- sf::st_as_sf(krige_data, coords = c("x", "y"), crs = NA)
 
     # --- Variogram ---
     v_emp <- gstat::variogram(e_star ~ 1, data = train_sf, cressie = TRUE)
 
     max_dist <- max(v_emp$dist, na.rm = TRUE)
-    sill_init <- stats::var(e_star, na.rm = TRUE)
+    sill_init <- stats::var(krige_data$e_star, na.rm = TRUE)
     if (!is.finite(sill_init) || sill_init <= 0) sill_init <- 1
 
     nugget_init <- 0.1 * sill_init
@@ -171,7 +176,7 @@ fit_model_sim <- function(sample_dat,
         gstat::fit.variogram(v_emp, model_init),
         error = function(e) NULL
       )
-      if (!is_valid_variogram_model(out)) return(NULL)
+      if (!is_valid_variogram_model(out) || sum(out$psill) <= 0) return(NULL)
       out
     }
 
@@ -194,7 +199,11 @@ fit_model_sim <- function(sample_dat,
       var_model = var_model,
       var_floor = var_floor,
       variogram_model = variogram_model,
-      train_data = train_data
+      train_data = train_data,
+      krige_data = krige_data,
+      fallback_variogram = vgm_init_exp,
+      duplicate_count = nrow(train_data) - nrow(krige_data),
+      variogram_initial_fallback = identical(variogram_model, vgm_init_exp)
     ))
   }
 
@@ -253,29 +262,39 @@ predict_model_sim <- function(fit_obj, newdata, return_type = c("pred", "full"))
     )
     sigma_new <- sqrt(sigma2_new)
 
-    train_sf <- sf::st_as_sf(fit_obj$train_data, coords = c("x", "y"), crs = NA)
+    train_sf <- sf::st_as_sf(fit_obj$krige_data %||% fit_obj$train_data, coords = c("x", "y"), crs = NA)
     new_sf   <- sf::st_as_sf(newdata, coords = c("x", "y"), crs = NA)
 
     if (!is_valid_variogram_model(fit_obj$variogram_model)) {
       stop("Invalid variogram model.", call. = FALSE)
     }
 
-    kr <- gstat::krige(
-      e_star ~ 1,
-      train_sf,
-      new_sf,
-      model = fit_obj$variogram_model,
-      nmax = Inf,
-      debug.level = 0
-    )
-
-    pred_star <- kr$var1.pred
-    pred_var_star <- kr$var1.var
-
+    # Retry a whole prediction batch rather than mixing covariance models.
+    attempt <- function(vgm) {
+      tryCatch(gstat::krige(e_star ~ 1, train_sf, new_sf,
+                            model = vgm, nmax = Inf, debug.level = 0),
+               error = function(e) NULL)
+    }
+    valid <- function(kr) {
+      !is.null(kr) && length(kr$var1.pred) == nrow(newdata) &&
+        length(kr$var1.var) == nrow(newdata) &&
+        all(is.finite(kr$var1.pred)) && all(is.finite(kr$var1.var)) &&
+        all(kr$var1.var >= -1e-8)
+    }
+    kr <- attempt(fit_obj$variogram_model)
+    fallback <- !valid(kr)
+    if (fallback) {
+      if (is.null(fit_obj$fallback_variogram)) stop("Missing fallback variogram.")
+      kr <- attempt(fit_obj$fallback_variogram)
+    }
+    if (!valid(kr)) stop("RK predictions or variances invalid after fallback.")
     out <- list(
-      pred = trend_pred + sigma_new * pred_star,
-      pred_var = sigma2_new * pred_var_star
+      pred = trend_pred + sigma_new * kr$var1.pred,
+      pred_var = sigma2_new * pmax(kr$var1.var, 0),
+      fallback_used = fallback
     )
+    if (any(!is.finite(out$pred)) || any(!is.finite(out$pred_var)))
+      stop("Non-finite transformed RK predictions or variances.")
 
     return(if (return_type == "pred") out$pred else out)
   }
@@ -326,6 +345,7 @@ compute_deployment_risk <- function(fit_obj, grid_dat, response = NULL) {
     pointwise = pe,
     performance = perf,
     model_based = model_based,
-    deployment_risk = unname(perf["mse"])
+    deployment_risk = unname(perf["mse"]),
+    fallback_used = pred_obj$fallback_used
   )
 }

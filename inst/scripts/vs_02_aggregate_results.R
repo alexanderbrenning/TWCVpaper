@@ -16,7 +16,7 @@
 # Notes:
 #   - Run this script from the package/repository root directory.
 #   - This script assumes that raw simulation outputs were created by
-#     `vs_01_simulation.R`.
+#     `vs_01_simulate_and_analyze.R`.
 #   - Existing summary files are overwritten.
 # -------------------------------------------------------------------------
 
@@ -75,6 +75,29 @@ make_plot_estimator_name <- function(scheme, estimator) {
 # Read raw result files
 # -------------------------------------------------------------------------
 
+# Read only the fields needed by the aggregation; do not retain all task grids.
+read_vs_summary_only <- function(f) {
+  obj <- readRDS(f)
+  # The figures need estimator summaries, weights and case IDs only.
+  obj$diagnostics <- NULL
+  for (design in names(obj$results)) {
+    for (model in names(obj$results[[design]])) {
+      rr <- obj$results[[design]][[model]]
+      rr$tasks <- NULL
+      for (nm in c("loocv", "cv_random", "cv_spatial", "cv_knndm_geo",
+                   "cv_knndm_feature", "buffered_loo")) {
+        if (!is.null(rr[[nm]])) {
+          rr[[nm]]$losses <- NULL
+          rr[[nm]]$folds <- NULL
+          rr[[nm]]$task_object <- NULL
+        }
+      }
+      obj$results[[design]][[model]] <- rr
+    }
+  }
+  obj
+}
+
 read_virtual_species_results <- function(
     results_dir = "vs_results",
     pattern = "^vsim_iter_.*\\.rds$") {
@@ -91,7 +114,7 @@ read_virtual_species_results <- function(
   
   objs <- lapply(files, function(f) {
     tryCatch(
-      readRDS(f),
+      read_vs_summary_only(f),
       error = function(e) {
         stop(
           "Cannot read result file: ", f,
@@ -264,6 +287,8 @@ flatten_weight_diagnostics <- function(res_list) {
         scheme_map <- list(
           cv_random = rr$cv_random,
           cv_spatial = rr$cv_spatial,
+          cv_knndm_geo = rr$cv_knndm_geo,
+          cv_knndm_feature = rr$cv_knndm_feature,
           buffered_loo = rr$buffered_loo
         )
 
@@ -276,8 +301,15 @@ flatten_weight_diagnostics <- function(res_list) {
             if (is.null(ww)) next
 
             wvec <- ww$weights %||% NULL
-            n_cases <- if (!is.null(wvec)) length(wvec) else NA_integer_
-            ess <- if (!is.null(wvec)) effective_sample_size(wvec) else NA_real_
+            unit_id <- ww$unit_id
+            n_original <- obj$settings$n
+            case_w <- if (!is.null(wvec) && length(unit_id) == length(wvec) && !anyNA(unit_id)) {
+              as.numeric(rowsum(matrix(wvec, ncol = 1L), unit_id, reorder = FALSE))
+            } else {
+              NULL
+            }
+            n_cases <- if (!is.null(case_w)) length(case_w) else NA_integer_
+            ess <- if (!is.null(case_w)) effective_sample_size(case_w) else NA_real_
 
             kk <- kk + 1L
             rows[[kk]] <- data.frame(
@@ -290,8 +322,9 @@ flatten_weight_diagnostics <- function(res_list) {
               iterations = ww$iterations %||% NA_integer_,
               shrink_lambda = ww$shrink_lambda %||% NA_real_,
               n_cases = n_cases,
+              n_original = n_original,
               ess = ess,
-              ess_fraction = if (is.finite(ess) && is.finite(n_cases) && n_cases > 0) ess / n_cases else NA_real_,
+              ess_fraction = if (is.finite(ess) && length(n_original) == 1L && is.finite(n_original) && n_original > 0) ess / n_original else NA_real_,
               max_weight = if (!is.null(wvec)) max(wvec, na.rm = TRUE) else NA_real_,
               gini = if (!is.null(wvec)) gini_coefficient(wvec) else NA_real_,
               balancing_vars = paste(ww$balancing_vars %||% character(0), collapse = ","),

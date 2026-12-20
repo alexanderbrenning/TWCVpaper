@@ -14,6 +14,7 @@ Compact list representation of the analysis result.
 }
 \description{
 Reduces a full virtual-species analysis result to a compact representation
-containing estimator summaries, selected weight diagnostics, and deployment
-results.
+containing estimator summaries, task-level losses and descriptors, selected
+weight diagnostics, and deployment results. Fitted models, full predictions,
+and the unused buffered candidate pool are not retained.
 }

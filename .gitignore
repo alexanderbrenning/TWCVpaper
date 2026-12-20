@@ -55,3 +55,30 @@ po/*~
 
 # RStudio Connect folder
 rsconnect/
+
+# Historical results and non-publication figures
+ /vs_results_pre_audit/
+/sim_analysis_pre_rk_robust/
+/sim_analysis_rk_robust/
+/sim_analysis_publish_tmp/
+/renv/library/
+/renv/staging/
+/renv/cache/
+/figures/sfig_range_coverage.png
+/figures/sfig_shrinkage.png
+/figures/vsfig_range_coverage.png
+/figures/vsfig_shrinkage.png
+/sim_figures/sfig_full_tasks.png
+/sim_figures/sfig_sensitivity_bias.png
+/sim_figures/sfig_sensitivity_sd.png
+/sim_figures/sfig1.png
+/sim_figures/sfig2a.png
+/sim_figures/sfig2b.png
+/sim_figures/sfig4.png
+/sim_figures/sfig4a.png
+/sim_figures/sfig4b.png
+/vs_figures/vsfig_main_sd.png
+/no2_figures/aqsfig_full_rmse.png
+/no2_figures/aqsfig_full_tasks.png
+/no2_figures/aqsfig_full_tasks_marginal.png
+/no2_figures/aqsfig2.png 

@@ -255,8 +255,9 @@ build_virtual_species_population <- function(wgrid,
 #' Extract a compact analysis summary
 #'
 #' Reduces a full virtual-species analysis result to a compact representation
-#' containing estimator summaries, selected weight diagnostics, and deployment
-#' results.
+#' containing estimator summaries, task-level losses and descriptors, selected
+#' weight diagnostics, and deployment results. Fitted models, full predictions,
+#' and the unused buffered candidate pool are not retained.
 #'
 #' @param res Result object returned by \code{\link{analyze_vs}}.
 #'
@@ -295,18 +296,30 @@ extract_analysis_summary <- function(res) {
     list(
       estimators = x$estimators,
       twcv_specs = x$twcv_specs %||% NULL,
-      weights = weights_out
+      weights = weights_out,
+      # Keep the original row order: the stored weights index these rows.
+      losses = x$losses,
+      folds = x$folds,
+      # Only selected tasks and constraints are needed for the audit.
+      task_object = if (!is.null(x$task_object)) {
+        x$task_object[c("task_info", "constraints")]
+      } else {
+        NULL
+      }
     )
   }
 
   out <- list(
     meta = res$meta,
+    tasks = res$tasks[c("sample_tasks", "grid_tasks")],
     deployment = res$deployment[c("performance", "model_based", "deployment_risk")]
   )
 
   if (!is.null(res$loocv)) {
     out$loocv <- list(
-      estimators = res$loocv$estimators
+      estimators = res$loocv$estimators,
+      losses = res$loocv$losses,
+      folds = res$loocv$losses$fold
     )
   }
 
@@ -394,6 +407,13 @@ run_virtual_species_iteration <- function(iter_id,
     )
   }
 
+  # A fresh population and sample are generated below. Partial updates of an
+  # existing iteration would combine distinct realizations. Require a complete
+  # fresh iteration instead, or skip a completed saved iteration in the driver.
+  if (!is.null(existing_iteration)) {
+    stop("Cannot safely update a saved virtual-species iteration: the original sampling realization is not restored. Use a fresh results directory or overwrite the entire iteration.", call. = FALSE)
+  }
+
   sim_iter <- make_virtual_species_simulation_iteration(
     wgrid = wgrid,
     spoly = spoly,
@@ -424,6 +444,9 @@ run_virtual_species_iteration <- function(iter_id,
   }
 
   if (is.null(out$results)) out$results <- list()
+  if (!save_full) {
+    out$diagnostics <- list(grid_tasks_by_design = list())
+  }
 
   for (d in designs) {
     if (is.null(out$results[[d]])) out$results[[d]] <- list()
@@ -477,9 +500,27 @@ run_virtual_species_iteration <- function(iter_id,
 
       res_new <- if (save_full) res_full else extract_analysis_summary(res_full)
 
+      # The deployment grid is identical for all prediction models fitted to
+      # the same sample. Save it once per design, retaining the exact values
+      # and row order (no rounding or subsampling). Target-derived bin
+      # boundaries can be reconstructed from this grid and the saved specs.
+      if (!save_full) {
+        grid_tasks <- res_new$tasks$grid_tasks
+        if (is.null(grid_tasks)) {
+          stop("Missing deployment task descriptors in virtual-species result.", call. = FALSE)
+        }
+        previous_grid <- out$diagnostics$grid_tasks_by_design[[d]]
+        if (!is.null(previous_grid) && !identical(previous_grid, grid_tasks)) {
+          stop("Deployment descriptors differ between models of design ", d,
+               "; refusing to merge inconsistent results.", call. = FALSE)
+        }
+        out$diagnostics$grid_tasks_by_design[[d]] <- grid_tasks
+        res_new$tasks$grid_tasks <- NULL
+      }
+
       # merge only non-null new components into existing compact object
       existing_res$meta <- res_new$meta %||% existing_res$meta
-      for (nm in c("deployment", "loocv", "cv_random", "cv_spatial",
+      for (nm in c("tasks", "deployment", "loocv", "cv_random", "cv_spatial",
                    "buffered_loo", "cv_knndm_geo", "cv_knndm_feature",
                    "distance_discrepancy_table")) {
         if (!is.null(res_new[[nm]])) {
@@ -491,6 +532,9 @@ run_virtual_species_iteration <- function(iter_id,
     }
   }
 
+  if (!save_full) {
+    out$diagnostics$format_version <- 2L
+  }
   out
 }
 
@@ -569,7 +613,19 @@ run_virtual_species_simulations <- function(n_iter,
       ...
     )
 
-    saveRDS(res_i, file_i)
+    # Write to a temporary file in the same directory before publishing the
+    # result. An interrupted write should not appear to be a completed run.
+    tmp_i <- tempfile(pattern = paste0(basename(file_i), "."), tmpdir = out_dir)
+    tryCatch({
+      saveRDS(res_i, tmp_i)
+      # The study driver uses overwrite = FALSE. On platforms that cannot
+      # replace an existing file by rename, explicit overwrite may fail safely.
+      if (!file.rename(tmp_i, file_i)) {
+        stop("Could not finalize result file: ", file_i, call. = FALSE)
+      }
+    }, finally = {
+      if (file.exists(tmp_i)) unlink(tmp_i)
+    })
 
     if (verbose >= 1) {
       message(sprintf("Saved iteration %d to %s", i, file_i))

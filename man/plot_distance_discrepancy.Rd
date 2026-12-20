@@ -6,8 +6,7 @@
 \usage{
 plot_distance_discrepancy(
   res,
-  metric = c("mean_ratio_grid_over_est", "w1_over_mean_grid",
-    "frac_grid_above_max_est")
+  metric = c("mean_ratio_grid_over_est", "w1_over_mean_grid", "frac_grid_above_max_est")
 )
 }
 \arguments{

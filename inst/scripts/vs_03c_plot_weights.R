@@ -60,21 +60,29 @@ estimator_spec <- data.frame(
     "buffered_iwcv", "buffered_dwcv", "buffered_twcv"
   ),
   label = c(
-    "Random IWCV", "Random DWCV", "Random TWCV", " ",
-    "LOBO IWCV", "LOBO DWCV", "LOBO TWCV", "  ",
-    "Spatial kNNDM + IWCV", "Spatial kNNDM + DWCV", "Spatial kNNDM + TWCV", "   ",
-    "Feature kNNDM + IWCV", "Feature kNNDM + DWCV", "Feature kNNDM + TWCV", "    ",
-    "Buffered IWCV", "Buffered DWCV", "Buffered TWCV"
+    "IW random CV", "DW random CV", "TW random CV", " ",
+    "IW LOBOCV", "DW LOBOCV", "TW LOBOCV", "  ",
+    "IW spatial kNNDM CV", "DW spatial kNNDM CV", "TW spatial kNNDM CV", "   ",
+    "IW feature kNNDM CV", "DW feature kNNDM CV", "TW feature kNNDM CV", "    ",
+    "IW target-buffered LOO CV", "DW target-buffered LOO CV", "TW target-buffered LOO CV"
   ),
   keep = c(
     TRUE, FALSE, TRUE, FALSE,
     FALSE, FALSE, FALSE, FALSE,
-    FALSE, FALSE, FALSE, FALSE,
+    FALSE, FALSE, TRUE, FALSE,
     FALSE, FALSE, FALSE, FALSE,
     TRUE, TRUE, TRUE
   ),
   stringsAsFactors = FALSE
 )
+
+# Match the ordering of the weighted principal methods in the performance plots.
+# Include TW spatial kNNDM; retain existing computed weight diagnostics.
+principal_weight_ids <- c("buffered_twcv", "random_twcv", "knndm_geo_twcv", "buffered_iwcv",
+                          "random_iwcv", "buffered_dwcv")
+weight_order <- c(setdiff(estimator_spec$estimator, principal_weight_ids),
+                  rev(principal_weight_ids))
+estimator_spec <- estimator_spec[match(weight_order, estimator_spec$estimator), , drop = FALSE]
 
 estimators_keep <- estimator_spec$estimator[estimator_spec$keep]
 
@@ -202,7 +210,27 @@ if (length(files) == 0) {
   stop("No result files found in '", results_dir, "'.", call. = FALSE)
 }
 
-res_list <- lapply(files, readRDS)
+res_list <- lapply(files, function(f) {
+  obj <- readRDS(f)
+  # The figures need estimator summaries, weights and case IDs only.
+  obj$diagnostics <- NULL
+  for (design in names(obj$results)) {
+    for (model in names(obj$results[[design]])) {
+      rr <- obj$results[[design]][[model]]
+      rr$tasks <- NULL
+      for (nm in c("loocv", "cv_random", "cv_spatial", "cv_knndm_geo",
+                   "cv_knndm_feature", "buffered_loo")) {
+        if (!is.null(rr[[nm]])) {
+          rr[[nm]]$losses <- NULL
+          rr[[nm]]$folds <- NULL
+          rr[[nm]]$task_object <- NULL
+        }
+      }
+      obj$results[[design]][[model]] <- rr
+    }
+  }
+  obj
+})
 
 rows <- list()
 kk <- 0L
@@ -249,6 +277,14 @@ for (obj in res_list) {
 
           ess_case <- if (!is.null(case_w)) effective_sample_size(case_w) else NA_real_
           n_cases_unique <- if (!is.null(case_w)) length(case_w) else NA_integer_
+          if (!is.null(case_w)) {
+            n_original <- obj$settings$n %||% rr$meta$n_sample
+            stopifnot(length(n_original) == 1L, is.finite(n_original),
+                      length(case_w) <= n_original, all(is.finite(case_w)),
+                      all(case_w >= 0), sum(case_w) > 0)
+            case_w <- c(case_w, rep(0, n_original - length(case_w)))
+            case_w <- case_w / mean(case_w)
+          }
 
           kk <- kk + 1L
           rows[[kk]] <- data.frame(
@@ -272,8 +308,9 @@ for (obj in res_list) {
 
             # Case-collapsed diagnostics
             n_cases = n_cases_unique,
+            n_original = obj$settings$n %||% rr$meta$n_sample %||% NA_integer_,
             ess_case = ess_case,
-            ess_fraction_case = if (!is.na(ess_case) && !is.na(n_cases_unique) && n_cases_unique > 0) ess_case / n_cases_unique else NA_real_,
+            ess_fraction_case = if (is.finite(ess_case) && is.finite(obj$settings$n %||% rr$meta$n_sample %||% NA_real_) && (obj$settings$n %||% rr$meta$n_sample %||% 0) > 0) ess_case / (obj$settings$n %||% rr$meta$n_sample) else NA_real_,
             max_weight_case = if (!is.null(case_w)) max(case_w, na.rm = TRUE) else NA_real_,
             q95_weight_case = if (!is.null(case_w)) q95_weight(case_w) else NA_real_,
             gini_case = if (!is.null(case_w)) gini_coefficient(case_w) else NA_real_,
@@ -349,7 +386,7 @@ saveRDS(weights_summary_task, file.path(summary_dir, "weights_summary_task_vs.rd
 # virtual-species simulation study. For repeated-task generators such as
 # buffered leave-one-out, this diagnostic accounts for the fact that the same
 # observation may contribute to multiple weighted validation tasks. Lower
-# values indicate stronger concentration of cumulative influence on a small
+# values (relative to the original sample size) indicate stronger concentration of cumulative influence on a small
 # subset of observations.
 # }
 # \label{fig:vs_ess_fraction_case}
@@ -371,15 +408,15 @@ p_ess_case <- plot_weight_diag(
 p_q95_case <- plot_weight_diag(
   dat = wplot,
   yvar = "q95_weight_case",
-  ylab = "95th percentile weight"
+  ylab = "95th percentile relative case weight"
 )
 
 print(p_ess_case / p_q95_case)
 save_plot(
   p_ess_case / p_q95_case,
   filename = "vsfig4.png",
-  width = 7,
-  height = 3.5,
+  width = 9,
+  height = 4,
   fig_dir = fig_dir
 )
 

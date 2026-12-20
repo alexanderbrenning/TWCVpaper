@@ -6,8 +6,7 @@
 \usage{
 summarize_weight_diagnostics(
   x,
-  group_vars = c("model", "sampling_design", "trend_scenario", "eps_range",
-    "estimator")
+  group_vars = c("model", "sampling_design", "trend_scenario", "eps_range", "estimator")
 )
 }
 \arguments{
